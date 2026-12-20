@@ -4,11 +4,12 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "TouchBurstSubsystem.generated.h"
 
+class UTexture2D;
 class UNiagaraSystem;
 class UNiagaraComponent;
 
 UENUM(BlueprintType)
-enum class ETouchBurstEffectType : uint8 { Slate, Niagara };
+enum class ETouchBurstEffectType : uint8 { Slate, Niagara UMETA(DisplayName="Niagara (World Space)"), NiagaraScreenSpace UMETA(DisplayName="Niagara Screen Space") };
 
 USTRUCT(BlueprintType)
 struct TOUCHBURST_API FTouchBurstStyle
@@ -56,6 +57,14 @@ public:
     float NiagaraMaxLifetime = 3.f;
     UPROPERTY(EditAnywhere, Config, Category="Appearance", meta=(ClampMin="1", ClampMax="64"))
     int32 MaxBursts = 16;
+
+    /** Optional shared sprite texture. Defaults to a soft white disc. */
+    UPROPERTY(EditAnywhere, Config, Category="Screen Space")
+    TSoftObjectPtr<UTexture2D> UISpriteTexture;
+    UPROPERTY(EditAnywhere, Config, Category="Screen Space", meta=(ClampMin="1", ClampMax="8192"))
+    int32 MaxUISprites = 2048;
+    UPROPERTY(EditAnywhere, Config, Category="Screen Space")
+    int32 OverlayZOrder = 10000;
 };
 
 UCLASS()
@@ -86,6 +95,18 @@ public:
     /** Position in game viewport pixels from the top left, before DPI scaling. */
     UFUNCTION(BlueprintCallable, Category="Touch Burst", meta=(DisplayName="Play Screen Niagara at Pixel"))
     UNiagaraComponent* PlayScreenNiagaraAtPixel(UNiagaraSystem* System, FVector2D Pixel, float Scale = 1.f, int32 SortPriority = 100);
+
+    /** Play CPU sprites above UMG at normalized viewport coordinates. Y goes right, Z goes up. */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst|Screen Space", meta=(DisplayName="Play UI Niagara at UV", CPP_Default_UV="(X=0.5,Y=0.5)"))
+    UNiagaraComponent* PlayUINiagaraAtUV(UNiagaraSystem* System, FVector2D UV, float Scale = 1.f);
+
+    /** Use viewport pixel coordinates, such as Local to Viewport's Pixel Position. */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst|Screen Space", meta=(DisplayName="Play UI Niagara at Pixel"))
+    UNiagaraComponent* PlayUINiagaraAtPixel(UNiagaraSystem* System, FVector2D Pixel, float Scale = 1.f);
+
+    /** Select CPU sprite rendering for automatic input. None restores Slate. */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst|Screen Space", meta=(DisplayName="Set UI Niagara System"))
+    bool SetUINiagaraSystem(UNiagaraSystem* System, float Scale = 1.f);
 
     /** Trigger at normalized viewport coordinates. Top-left is (0,0). */
     UFUNCTION(BlueprintCallable, Category="Touch Burst")

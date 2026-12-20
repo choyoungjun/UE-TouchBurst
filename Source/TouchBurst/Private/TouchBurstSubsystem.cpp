@@ -1,5 +1,6 @@
 #include "TouchBurstSubsystem.h"
 #include "TouchBurstState.h"
+#include "TouchBurstUI.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraFunctionLibrary.h"
@@ -27,6 +28,7 @@ public:
     SLATE_END_ARGS()
 
     FTouchBurstState State;
+    FTouchBurstUI UI;
     void Construct(const FArguments&)
     {
         SetVisibility(EVisibility::HitTestInvisible);
@@ -77,7 +79,8 @@ public:
                 Draw({Center-Arm,Center+Arm}, 1.f+3.f*Fade, Fade*Fade, .94f);
             }
         }
-        return Layer;
+        UI.Paint(G,Out,Layer+1);
+        return Layer+1;
     }
 };
 
@@ -93,11 +96,14 @@ class FTouchBurstInput final : public IInputProcessor
         FVector2D UV;
         float Age;
         bool bManual;
+        bool bUI;
+        float UIScale;
     };
     TArray<FParticle> Particles;
     TStrongObjectPtr<UNiagaraSystem> System;
     float Scale = 1.f;
     int32 Priority = 100;
+    bool bUseUI = false;
 
     bool Project(FVector2D UV, FVector& Location, FRotator& Rotation) const
     {
@@ -148,22 +154,30 @@ public:
         State.bEnabled = Config->bEnabled;
         State.bMouse = Config->bMouseClicks;
         State.bMultiTouch = Config->bMultiTouch;
-        if (Config->EffectType == ETouchBurstEffectType::Niagara)
-            Configure(Config->NiagaraSystem.LoadSynchronous(),Config->Scale,Config->SortPriority);
+        if (Config->EffectType != ETouchBurstEffectType::Slate)
+            Configure(Config->NiagaraSystem.LoadSynchronous(),Config->Scale,Config->SortPriority, Config->EffectType==ETouchBurstEffectType::NiagaraScreenSpace);
     }
 
-    void Configure(UNiagaraSystem* Asset, float InScale, int32 InPriority)
+    bool Configure(UNiagaraSystem* Asset, float InScale, int32 InPriority, bool bUI=false)
     {
+        if (Asset && bUI && !FTouchBurstUI::Supports(*Asset))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Touch Burst Screen Space needs a standard CPU Sprite emitter: %s"), *GetNameSafe(Asset));
+            return false;
+        }
+        bUseUI = bUI;
         Clear(false);
         System.Reset(Asset);
         Scale = FMath::Max(.001f, InScale);
         Priority = InPriority;
+        return true;
     }
 
     void Clear(bool bIncludeManual = true)
     {
         for (int32 I=Particles.Num()-1; I>=0; --I)
             if (bIncludeManual || !Particles[I].bManual) RemoveParticle(I);
+        if (bIncludeManual) Canvas->UI.Sprites.Reset();
         Canvas->State.Items.Reset();
         Canvas->Invalidate(EInvalidateWidgetReason::Paint);
     }
@@ -178,14 +192,35 @@ public:
         {
             auto& P = Particles[I];
             auto* C = P.Component.Get();
+            P.Age += Delta;
+            if (!C || C->GetWorld()!=World || P.Age>=Limit)
+            {
+                RemoveParticle(I);
+                continue;
+            }
+            if (P.bUI) continue;
             FVector Position;
             FRotator Rotation;
-            P.Age += Delta;
-            if (!C || C->GetWorld()!=World || P.Age>=Limit || !Project(P.UV, Position, Rotation))
-                RemoveParticle(I);
-            else
-                C->SetWorldLocationAndRotation(Position, Rotation);
+            if (Project(P.UV, Position, Rotation)) C->SetWorldLocationAndRotation(Position, Rotation);
+            else RemoveParticle(I);
         }
+    }
+
+    void CaptureUI(UWorld* World, ELevelTick, float)
+    {
+        if ((Particles.IsEmpty() && Canvas->UI.Sprites.IsEmpty()) || !Game.IsValid() || Game->GetWorld()!=World) return;
+        auto& UI = Canvas->UI;
+        const bool bHadSprites = !UI.Sprites.IsEmpty();
+        UI.Sprites.Reset();
+        const int32 Limit = FMath::Clamp(GetDefault<UTouchBurstSettings>()->MaxUISprites,1,8192);
+        for (const auto& P : Particles)
+        {
+            if (!P.bUI) continue;
+            if (auto* C=P.Component.Get(); C && C->GetWorld()==World)
+                UI.Capture(*C,P.UV,P.UIScale,Limit);
+            if (UI.Sprites.Num()>=Limit) break;
+        }
+        if (bHadSprites || !UI.Sprites.IsEmpty()) Canvas->Invalidate(EInvalidateWidgetReason::Paint);
     }
 
     void Detach()
@@ -205,7 +240,7 @@ public:
             Detach();
             if (Client && Current.IsValid())
             {
-                Client->AddViewportWidgetContent(Canvas, 10000);
+                Client->AddViewportWidgetContent(Canvas, GetDefault<UTouchBurstSettings>()->OverlayZOrder);
                 Viewport = Client;
                 ViewWidget = Current;
             }
@@ -217,7 +252,7 @@ public:
         }
     }
     UNiagaraComponent* SpawnScreenEffect(UNiagaraSystem* Asset, FVector2D Point, float InScale,
-        int32 InPriority, bool bPixels, bool bManual)
+        int32 InPriority, bool bPixels, bool bManual, bool bUI=false)
     {
         if (!IsValid(Asset) || !FMath::IsFinite(InScale) || InScale <= 0.f ||
             !ViewWidget.IsValid() || !Viewport.IsValid()) return nullptr;
@@ -228,13 +263,25 @@ public:
             if (Size.X <= 0 || Size.Y <= 0) return nullptr;
             Point /= Size;
         }
-        FVector Position;
-        FRotator Rotation;
-        if (!Canvas->State.CanAdd(Point) || !Project(Point, Position, Rotation)) return nullptr;
+        FVector Position = FVector::ZeroVector;
+        FRotator Rotation = FRotator::ZeroRotator;
+        if (!Game.IsValid() || !Game->GetWorld() || !Canvas->State.CanAdd(Point)) return nullptr;
+        if (bUI)
+        {
+            if (!FTouchBurstUI::Supports(*Asset)) return nullptr;
+            Canvas->UI.Prepare();
+        }
+        else if (!Project(Point, Position, Rotation)) return nullptr;
         auto* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(Game->GetWorld(),
-            Asset, Position, Rotation, FVector(InScale), true, false, ENCPoolMethod::None, false);
+            Asset, Position, Rotation, FVector(bUI ? 1.f : InScale), true, false, ENCPoolMethod::None, false);
         if (!Component) return nullptr;
-        Component->SetTranslucentSortPriority(InPriority);
+        if (bUI)
+        {
+            Component->SetHiddenInGame(true);
+            Component->SetRenderingEnabled(false);
+            Component->SetAllowScalability(false);
+        }
+        else Component->SetTranslucentSortPriority(InPriority);
 
         // Keep separate budgets so frequent clicks cannot evict scripted effects.
         const int32 Limit = FMath::Clamp(Canvas->State.Capacity,1,64);
@@ -244,7 +291,7 @@ public:
             if (!Particles[I].Component.IsValid() ||
                 (Particles[I].bManual == bManual && ++Matching >= Limit)) RemoveParticle(I);
         }
-        Particles.Add(FParticle{Component,Point,0.f,bManual});
+        Particles.Add(FParticle{Component,Point,0.f,bManual,bUI,InScale});
         Component->Activate(true);
         return IsValid(Component) ? Component : nullptr;
     }
@@ -253,7 +300,7 @@ public:
     {
         if (!ViewWidget.IsValid()) return false;
         if (System.IsValid())
-            return SpawnScreenEffect(System.Get(), UV, Scale, Priority, false, false) != nullptr;
+            return SpawnScreenEffect(System.Get(), UV, Scale, Priority, false, false, bUseUI) != nullptr;
         if (!Canvas->State.Add(UV)) return false;
         Canvas->Invalidate(EInvalidateWidgetReason::Paint);
         return true;
@@ -277,6 +324,7 @@ void UTouchBurstSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     if (!IsRunningDedicatedServer() && !IsRunningCommandlet() && FSlateApplication::IsInitialized())
     {
         Processor = MakeShared<FTouchBurstInput>(GetGameInstance());
+        FWorldDelegates::OnWorldTickEnd.AddSP(Processor.ToSharedRef(), &FTouchBurstInput::CaptureUI);
         FWorldDelegates::OnWorldPostActorTick.AddSP(Processor.ToSharedRef(), &FTouchBurstInput::UpdateParticles);
         FSlateApplication::Get().RegisterInputPreProcessor(Processor,0);
     }
@@ -286,6 +334,7 @@ void UTouchBurstSubsystem::Deinitialize()
 {
     if (Processor)
     {
+        FWorldDelegates::OnWorldTickEnd.RemoveAll(Processor.Get());
         FWorldDelegates::OnWorldPostActorTick.RemoveAll(Processor.Get());
         if (FSlateApplication::IsInitialized())
         {
@@ -336,4 +385,19 @@ UNiagaraComponent* UTouchBurstSubsystem::PlayScreenNiagaraAtUV(UNiagaraSystem* S
 UNiagaraComponent* UTouchBurstSubsystem::PlayScreenNiagaraAtPixel(UNiagaraSystem* System, FVector2D Pixel, float Scale, int32 SortPriority)
 {
     return Processor ? Processor->SpawnScreenEffect(System, Pixel, Scale, SortPriority, true, true) : nullptr;
+}
+
+UNiagaraComponent* UTouchBurstSubsystem::PlayUINiagaraAtUV(UNiagaraSystem* System, FVector2D UV, float Scale)
+{
+    return Processor ? Processor->SpawnScreenEffect(System, UV, Scale, 0, false, true, true) : nullptr;
+}
+
+UNiagaraComponent* UTouchBurstSubsystem::PlayUINiagaraAtPixel(UNiagaraSystem* System, FVector2D Pixel, float Scale)
+{
+    return Processor ? Processor->SpawnScreenEffect(System, Pixel, Scale, 0, true, true, true) : nullptr;
+}
+
+bool UTouchBurstSubsystem::SetUINiagaraSystem(UNiagaraSystem* System, float Scale)
+{
+    return Processor && Processor->Configure(System, Scale, 0, true);
 }
