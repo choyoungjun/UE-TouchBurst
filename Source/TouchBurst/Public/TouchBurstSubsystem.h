@@ -5,6 +5,7 @@
 #include "TouchBurstSubsystem.generated.h"
 
 class UNiagaraSystem;
+class UNiagaraComponent;
 
 UENUM(BlueprintType)
 enum class ETouchBurstEffectType : uint8 { Slate, Niagara };
@@ -77,6 +78,14 @@ public:
     /** Pass None to return to Slate. Clears existing effects. */
     UFUNCTION(BlueprintCallable, Category="Touch Burst")
     void SetNiagaraSystem(UNiagaraSystem* System, float Scale = 1.f, int32 SortPriority = 100);
+
+    /** Play a separate Niagara effect at normalized viewport UV (0.5,0.5 = center). Returns None on failure. */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst", meta=(DisplayName="Play Screen Niagara at UV", CPP_Default_UV="(X=0.5,Y=0.5)"))
+    UNiagaraComponent* PlayScreenNiagaraAtUV(UNiagaraSystem* System, FVector2D UV, float Scale = 1.f, int32 SortPriority = 100);
+
+    /** Position in game viewport pixels from the top left, before DPI scaling. */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst", meta=(DisplayName="Play Screen Niagara at Pixel"))
+    UNiagaraComponent* PlayScreenNiagaraAtPixel(UNiagaraSystem* System, FVector2D Pixel, float Scale = 1.f, int32 SortPriority = 100);
 
     /** Trigger at normalized viewport coordinates. Top-left is (0,0). */
     UFUNCTION(BlueprintCallable, Category="Touch Burst")

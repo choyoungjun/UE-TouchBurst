@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
-  "Version": 2,
-  "VersionName": "1.1.0",
+  "Version": 3,
+  "VersionName": "1.2.0",
   "FriendlyName": "Touch Burst",
   "Description": "Non-blocking multi-touch and mouse feedback for the game viewport.",
   "Category": "UI",

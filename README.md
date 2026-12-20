@@ -20,6 +20,21 @@ UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니�
 
 Niagara 모드는 첫 번째 로컬 플레이어의 카메라 앞 평면에 터치 좌표를 투영하고 매 프레임 위치를 갱신합니다. 단일 화면 기준입니다. 가까운 지형과 불투명한 HUD·UMG가 가릴 수 있습니다. Sort Priority는 월드 내 반투명 정렬에 적용됩니다. UI 위에 항상 표시하려면 Slate를 선택하세요. 게임 일시 정지 중에는 월드 파티클도 멈출 수 있습니다.
 
+## 클릭 없이 화면에 Niagara 재생하기 (1.2.0)
+
+블루프린트에서 **Get Touch Burst Subsystem**의 반환 핀을 끌어 다음 노드 중 하나에 연결하세요. 입력 이벤트 없이 보상 획득이나 레벨 업 시점에 호출할 수 있습니다. 기본 클릭 효과가 Slate여도 동작합니다.
+
+| 노드 | 위치 입력 | 화면 중앙 예시 |
+|---|---|---|
+| Play Screen Niagara at UV | 왼쪽 위 (0, 0) ~ 오른쪽 아래 (1, 1) | (0.5, 0.5) |
+| Play Screen Niagara at Pixel | 게임 뷰포트 픽셀, 왼쪽 위 기준 | 1920×1080에서 (960, 540) |
+
+예를 들어 보상 획득 이벤트에서 **Play Screen Niagara at UV**를 호출하고 System에 보상용 Niagara System, UV에 (0.5, 0.5), Scale에 1, Sort Priority에 100을 지정합니다. UMG 위젯 위치는 Local to Viewport 노드의 **Pixel Position**을 Pixel 핀에 연결하세요. 픽셀 위치는 호출 시 UV로 변환하므로 해상도가 바뀌어도 화면에서 같은 비율의 위치를 유지합니다.
+
+두 노드는 생성된 Niagara Component를 반환합니다. **Is Valid** 확인 후 사용자 파라미터를 설정하거나 Deactivate를 호출할 수 있습니다. 뷰포트와 카메라가 준비되지 않았거나, 비활성 상태이거나, 에셋이 없거나, 좌표가 화면 밖이거나, 배율이 0 이하이면 None을 반환합니다.
+
+클릭용 시스템을 변경해도 직접 생성한 효과는 유지됩니다. Max Bursts는 기본 효과와 별도 호출 효과에 각각 적용됩니다. Niagara Max Lifetime과 Camera Distance는 공통입니다. Set Burst Enabled를 끄면 모두 종료됩니다.
+
 ## 기본값
 
 프로젝트 설정 → 플러그인 → Touch Burst에서 변경하고 Play를 다시 시작합니다.
@@ -45,7 +60,7 @@ Niagara 모드는 첫 번째 로컬 플레이어의 카메라 앞 평면에 터�
 게임 인스턴스 서브시스템에서 **Touch Burst Subsystem**을 검색합니다. 뷰포트가 준비된 후 다음 함수를 호출할 수 있습니다.
 
 - **Play Burst at UV**는 화면 왼쪽 위 (0, 0)부터 오른쪽 아래 (1, 1)까지 정규화한 위치를 받습니다. (0.5, 0.5)는 화면 중앙입니다. 화면 밖이거나 아직 준비되지 않았으면 false입니다.
-- **Set Niagara System**에 시스템, 배율, 정렬 우선순위를 연결하면 기존 효과를 지우고 이후 입력에 적용합니다. None을 전달하면 Slate로 돌아옵니다.
+- **Set Niagara System**에 시스템, 배율, 정렬 우선순위를 연결하면 기존 클릭 효과를 지우고 이후 입력에 적용합니다. None을 전달하면 Slate로 돌아옵니다.
 - **Set Burst Style**에는 Make Touch Burst Style을 연결합니다. 변경값은 다음 효과부터 사용합니다.
 - **Set Burst Enabled**를 끄면 남은 효과를 즉시 비웁니다.
 - **Set Mouse Clicks Enabled**로 마우스 입력을 전환합니다. 터치로 에뮬레이션된 이벤트는 터치로 인식합니다.
@@ -55,7 +70,7 @@ Niagara 모드는 첫 번째 로컬 플레이어의 카메라 앞 평면에 터�
 
 ## 검증
 
-UE 5.7 Win64 Development Editor 빌드 및 TouchBurst 자동 테스트 2개 통과. 엔진의 Radial Burst를 지정하고 테스트용 게임 창에서 합성 터치 2개, 왼쪽 클릭 1개, 직접 좌표 1개의 재생과 종료를 확인했습니다. [실행 화면](https://choyoungjun.github.io/skotos-lab/touch-niagara.webp) · 모바일 실기기와 패키지 빌드는 미검증입니다.
+UE 5.7 Win64 Development Editor 빌드 및 TouchBurst 자동 테스트 2개 통과. 엔진의 Radial Burst를 지정하고 테스트용 게임 창에서 합성 터치 2개, 왼쪽 클릭 1개, 기본 효과 직접 호출 1개와 별도 UV·픽셀 호출 2개를 동시에 재생하고 종료를 확인했습니다. 두 좌표를 화면으로 다시 투영해 1픽셀 이내 오차를 검증했습니다. [실행 화면](https://choyoungjun.github.io/skotos-lab/touch-niagara.webp) · 모바일 실기기와 패키지 빌드는 미검증입니다.
 
 에디터 콘솔에서 `Automation RunTests TouchBurst`를 실행하면 입력 변환과 수명 테스트를 다시 실행할 수 있습니다.
 

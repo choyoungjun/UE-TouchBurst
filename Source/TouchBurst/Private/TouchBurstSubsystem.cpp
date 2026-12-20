@@ -92,6 +92,7 @@ class FTouchBurstInput final : public IInputProcessor
         TWeakObjectPtr<UNiagaraComponent> Component;
         FVector2D UV;
         float Age;
+        bool bManual;
     };
     TArray<FParticle> Particles;
     TStrongObjectPtr<UNiagaraSystem> System;
@@ -153,15 +154,16 @@ public:
 
     void Configure(UNiagaraSystem* Asset, float InScale, int32 InPriority)
     {
-        Clear();
+        Clear(false);
         System.Reset(Asset);
         Scale = FMath::Max(.001f, InScale);
         Priority = InPriority;
     }
 
-    void Clear()
+    void Clear(bool bIncludeManual = true)
     {
-        while (Particles.Num()) RemoveParticle(Particles.Num()-1);
+        for (int32 I=Particles.Num()-1; I>=0; --I)
+            if (bIncludeManual || !Particles[I].bManual) RemoveParticle(I);
         Canvas->State.Items.Reset();
         Canvas->Invalidate(EInvalidateWidgetReason::Paint);
     }
@@ -214,24 +216,44 @@ public:
             Canvas->Invalidate(EInvalidateWidgetReason::Paint);
         }
     }
+    UNiagaraComponent* SpawnScreenEffect(UNiagaraSystem* Asset, FVector2D Point, float InScale,
+        int32 InPriority, bool bPixels, bool bManual)
+    {
+        if (!IsValid(Asset) || !FMath::IsFinite(InScale) || InScale <= 0.f ||
+            !ViewWidget.IsValid() || !Viewport.IsValid()) return nullptr;
+        if (bPixels)
+        {
+            FVector2D Size;
+            Viewport->GetViewportSize(Size);
+            if (Size.X <= 0 || Size.Y <= 0) return nullptr;
+            Point /= Size;
+        }
+        FVector Position;
+        FRotator Rotation;
+        if (!Canvas->State.CanAdd(Point) || !Project(Point, Position, Rotation)) return nullptr;
+        auto* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(Game->GetWorld(),
+            Asset, Position, Rotation, FVector(InScale), true, false, ENCPoolMethod::None, false);
+        if (!Component) return nullptr;
+        Component->SetTranslucentSortPriority(InPriority);
+
+        // Keep separate budgets so frequent clicks cannot evict scripted effects.
+        const int32 Limit = FMath::Clamp(Canvas->State.Capacity,1,64);
+        int32 Matching = 0;
+        for (int32 I=Particles.Num()-1; I>=0; --I)
+        {
+            if (!Particles[I].Component.IsValid() ||
+                (Particles[I].bManual == bManual && ++Matching >= Limit)) RemoveParticle(I);
+        }
+        Particles.Add(FParticle{Component,Point,0.f,bManual});
+        Component->Activate(true);
+        return IsValid(Component) ? Component : nullptr;
+    }
+
     bool Trigger(FVector2D UV)
     {
-        if (!ViewWidget.IsValid() || !Canvas->State.CanAdd(UV)) return false;
+        if (!ViewWidget.IsValid()) return false;
         if (System.IsValid())
-        {
-            FVector Position;
-            FRotator Rotation;
-            if (!Project(UV, Position, Rotation)) return false;
-            auto* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(Game->GetWorld(),
-                System.Get(), Position, Rotation, FVector(Scale), true, false, ENCPoolMethod::None, false);
-            if (!Component) return false;
-            Component->SetTranslucentSortPriority(Priority);
-            const int32 Limit = FMath::Clamp(Canvas->State.Capacity,1,64);
-            while (Particles.Num() >= Limit) RemoveParticle(0);
-            Particles.Add(FParticle{Component,UV,0.f});
-            Component->Activate(true);
-            return true;
-        }
+            return SpawnScreenEffect(System.Get(), UV, Scale, Priority, false, false) != nullptr;
         if (!Canvas->State.Add(UV)) return false;
         Canvas->Invalidate(EInvalidateWidgetReason::Paint);
         return true;
@@ -304,4 +326,14 @@ int32 UTouchBurstSubsystem::GetActiveBurstCount() const
 void UTouchBurstSubsystem::SetNiagaraSystem(UNiagaraSystem* System, float Scale, int32 SortPriority)
 {
     if (Processor) Processor->Configure(System, Scale, SortPriority);
+}
+
+UNiagaraComponent* UTouchBurstSubsystem::PlayScreenNiagaraAtUV(UNiagaraSystem* System, FVector2D UV, float Scale, int32 SortPriority)
+{
+    return Processor ? Processor->SpawnScreenEffect(System, UV, Scale, SortPriority, false, true) : nullptr;
+}
+
+UNiagaraComponent* UTouchBurstSubsystem::PlayScreenNiagaraAtPixel(UNiagaraSystem* System, FVector2D Pixel, float Scale, int32 SortPriority)
+{
+    return Processor ? Processor->SpawnScreenEffect(System, Pixel, Scale, SortPriority, true, true) : nullptr;
 }
