@@ -1,0 +1,66 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "TouchBurstSubsystem.generated.h"
+
+USTRUCT(BlueprintType)
+struct TOUCHBURST_API FTouchBurstStyle
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Touch Burst")
+    FLinearColor Tint = FLinearColor(1.f, .39f, .045f, 1.f);
+
+    /** Outer radius in viewport Slate units. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Touch Burst", meta=(ClampMin="8", ClampMax="512"))
+    float Radius = 76.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Touch Burst", meta=(ClampMin="0.1", ClampMax="3", Units="s"))
+    float Duration = .46f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Touch Burst", meta=(ClampMin="0", ClampMax="32"))
+    int32 Sparks = 12;
+};
+
+UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Touch Burst"))
+class TOUCHBURST_API UTouchBurstSettings : public UDeveloperSettings
+{
+    GENERATED_BODY()
+public:
+    virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
+    UPROPERTY(EditAnywhere, Config, Category="Input")
+    bool bEnabled = true;
+    UPROPERTY(EditAnywhere, Config, Category="Input")
+    bool bMouseClicks = true;
+    UPROPERTY(EditAnywhere, Config, Category="Appearance")
+    FTouchBurstStyle Style;
+    UPROPERTY(EditAnywhere, Config, Category="Appearance", meta=(ClampMin="1", ClampMax="64"))
+    int32 MaxBursts = 16;
+};
+
+UCLASS()
+class TOUCHBURST_API UTouchBurstSubsystem : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+    virtual void Deinitialize() override;
+
+    UFUNCTION(BlueprintCallable, Category="Touch Burst")
+    void SetBurstEnabled(bool bEnabled);
+
+    UFUNCTION(BlueprintCallable, Category="Touch Burst")
+    void SetBurstStyle(FTouchBurstStyle Style);
+
+    UFUNCTION(BlueprintCallable, Category="Touch Burst")
+    void SetMouseClicksEnabled(bool bEnabled);
+
+    /** Trigger at normalized viewport coordinates. Top-left is (0,0). */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst")
+    bool PlayBurstAtUV(FVector2D UV);
+
+    UFUNCTION(BlueprintPure, Category="Touch Burst")
+    int32 GetActiveBurstCount() const;
+private:
+    TSharedPtr<class FTouchBurstInput> Processor;
+};
