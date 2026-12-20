@@ -4,6 +4,11 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "TouchBurstSubsystem.generated.h"
 
+class UNiagaraSystem;
+
+UENUM(BlueprintType)
+enum class ETouchBurstEffectType : uint8 { Slate, Niagara };
+
 USTRUCT(BlueprintType)
 struct TOUCHBURST_API FTouchBurstStyle
 {
@@ -34,6 +39,20 @@ public:
     bool bMouseClicks = true;
     UPROPERTY(EditAnywhere, Config, Category="Appearance")
     FTouchBurstStyle Style;
+    UPROPERTY(EditAnywhere, Config, Category="Input")
+    bool bMultiTouch = true;
+    UPROPERTY(EditAnywhere, Config, Category="Appearance")
+    ETouchBurstEffectType EffectType = ETouchBurstEffectType::Slate;
+    UPROPERTY(EditAnywhere, Config, Category="Niagara")
+    TSoftObjectPtr<UNiagaraSystem> NiagaraSystem;
+    UPROPERTY(EditAnywhere, Config, Category="Niagara", meta=(ClampMin="0.001"))
+    float Scale = 1.f;
+    UPROPERTY(EditAnywhere, Config, Category="Niagara")
+    int32 SortPriority = 100;
+    UPROPERTY(EditAnywhere, Config, Category="Niagara", meta=(ClampMin="1", Units="cm"))
+    float CameraDistance = 100.f;
+    UPROPERTY(EditAnywhere, Config, Category="Niagara", meta=(ClampMin="0.1", ClampMax="30", Units="s"))
+    float NiagaraMaxLifetime = 3.f;
     UPROPERTY(EditAnywhere, Config, Category="Appearance", meta=(ClampMin="1", ClampMax="64"))
     int32 MaxBursts = 16;
 };
@@ -54,6 +73,10 @@ public:
 
     UFUNCTION(BlueprintCallable, Category="Touch Burst")
     void SetMouseClicksEnabled(bool bEnabled);
+
+    /** Pass None to return to Slate. Clears existing effects. */
+    UFUNCTION(BlueprintCallable, Category="Touch Burst")
+    void SetNiagaraSystem(UNiagaraSystem* System, float Scale = 1.f, int32 SortPriority = 100);
 
     /** Trigger at normalized viewport coordinates. Top-left is (0,0). */
     UFUNCTION(BlueprintCallable, Category="Touch Burst")

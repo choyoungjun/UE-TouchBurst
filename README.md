@@ -1,6 +1,6 @@
 # Touch Burst
 
-UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니다. 여러 손가락을 동시에 인식하고 마우스 왼쪽 클릭에도 반응합니다. 화면 위에 직접 그리므로 Niagara, 머티리얼, 텍스처를 추가할 필요가 없습니다.
+UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니다. 여러 손가락을 동시에 인식하고 마우스 왼쪽 클릭에도 반응합니다. 기본 Slate 모드는 에셋 없이 작동합니다. Niagara 모드에서는 원하는 Niagara System을 재생할 수 있습니다. 웹 체험은 Slate 효과만 보여 줍니다.
 
 [웹 체험](https://choyoungjun.github.io/skotos-lab/#touch-burst) · [플러그인 소스 ZIP](https://github.com/choyoungjun/UE-TouchBurst/releases/latest/download/TouchBurst.zip)
 
@@ -8,8 +8,17 @@ UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니�
 
 1. UE 5.7 C++ 개발 환경을 준비합니다. 블루프린트 전용 프로젝트라면 C++ 클래스를 하나 추가한 후 에디터를 닫습니다.
 2. ZIP 안의 TouchBurst 폴더를 프로젝트의 Plugins 아래에 복사합니다. 경로는 `MyGame/Plugins/TouchBurst/TouchBurst.uplugin`입니다.
-3. 프로젝트 파일을 갱신하고 Development Editor 타깃을 빌드합니다. 플러그인 목록에서 Touch Burst가 켜져 있는지 확인하고 Play를 누릅니다.
+3. 프로젝트 파일을 갱신하고 Development Editor 타깃을 빌드합니다. 플러그인 목록에서 Touch Burst와 Niagara가 켜져 있는지 확인하고 Play를 누릅니다.
 4. 게임 뷰포트를 터치합니다. 마우스로 위치를 지정하려면 테스트 화면에 커서를 표시하고 게임의 마우스 잠금을 해제하세요. 게임 입력을 가로채지 않아 뒤의 버튼도 눌립니다.
+
+## 내 Niagara 파티클 사용하기
+
+1. 프로젝트 설정 → 플러그인 → Touch Burst에서 **Effect Type**을 **Niagara**로 선택합니다.
+2. **Niagara System**에 프로젝트의 단발성 시스템(예시 이름 `NS_TouchEffect`)을 지정하고 Play를 다시 시작합니다. 시스템 에셋은 ZIP에 포함되지 않습니다. 지정하지 않으면 Slate로 동작합니다.
+3. 카메라 이동 시 입자도 함께 움직이도록 이미터의 **Local Space**를 켜세요. 발광 효과에는 Unlit, Additive 머티리얼을 권장합니다. Scale은 컴포넌트 배율이며 실제 크기 변화는 이미터 설정에 따라 다릅니다.
+4. 패키징 시 설정에만 지정한 에셋은 쿠킹 대상에서 빠질 수 있습니다. 게임에서 사용하는 블루프린트에 직접 연결하거나 Packaging의 Additional Asset Directories to Cook에 해당 폴더를 추가하세요.
+
+Niagara 모드는 첫 번째 로컬 플레이어의 카메라 앞 평면에 터치 좌표를 투영하고 매 프레임 위치를 갱신합니다. 단일 화면 기준입니다. 가까운 지형과 불투명한 HUD·UMG가 가릴 수 있습니다. Sort Priority는 월드 내 반투명 정렬에 적용됩니다. UI 위에 항상 표시하려면 Slate를 선택하세요. 게임 일시 정지 중에는 월드 파티클도 멈출 수 있습니다.
 
 ## 기본값
 
@@ -19,6 +28,12 @@ UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니�
 |---|---|---|
 | Enabled | 켜짐 | 자동 입력 및 직접 호출 허용 |
 | Mouse Clicks | 켜짐 | 왼쪽 클릭과 더블 클릭 허용 |
+| Multi Touch | 켜짐 | 끄면 터치 인덱스 0만 허용 |
+| Effect Type | Slate | Slate 또는 Niagara |
+| Scale | 1 | Niagara 컴포넌트 배율 |
+| Sort Priority | 100 | 반투명 정렬 우선순위 |
+| Camera Distance | 100 cm | 카메라 앞 평면까지의 거리 |
+| Niagara Max Lifetime | 3초 | 반복 효과도 지정 시간 후 제거, 0.1~30초 |
 | Tint | 앰버 | 색과 불투명도 |
 | Radius | 76 | Slate 단위 반경, 8~512 |
 | Duration | 0.46초 | 0.1~3초 |
@@ -30,6 +45,7 @@ UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니�
 게임 인스턴스 서브시스템에서 **Touch Burst Subsystem**을 검색합니다. 뷰포트가 준비된 후 다음 함수를 호출할 수 있습니다.
 
 - **Play Burst at UV**는 화면 왼쪽 위 (0, 0)부터 오른쪽 아래 (1, 1)까지 정규화한 위치를 받습니다. (0.5, 0.5)는 화면 중앙입니다. 화면 밖이거나 아직 준비되지 않았으면 false입니다.
+- **Set Niagara System**에 시스템, 배율, 정렬 우선순위를 연결하면 기존 효과를 지우고 이후 입력에 적용합니다. None을 전달하면 Slate로 돌아옵니다.
 - **Set Burst Style**에는 Make Touch Burst Style을 연결합니다. 변경값은 다음 효과부터 사용합니다.
 - **Set Burst Enabled**를 끄면 남은 효과를 즉시 비웁니다.
 - **Set Mouse Clicks Enabled**로 마우스 입력을 전환합니다. 터치로 에뮬레이션된 이벤트는 터치로 인식합니다.
@@ -39,7 +55,7 @@ UE 5.7 게임 화면을 누른 자리에 두 겹의 원과 불꽃이 퍼집니�
 
 ## 검증
 
-UE 5.7 Win64 Development Editor 빌드 및 TouchBurst 자동 테스트 2개 통과. 테스트용 게임 창에서 합성 터치 2개, 왼쪽 클릭 1개, 직접 좌표 1개의 재생과 종료를 확인했습니다. 모바일 실기기와 패키지 빌드는 미검증입니다.
+UE 5.7 Win64 Development Editor 빌드 및 TouchBurst 자동 테스트 2개 통과. 엔진의 Radial Burst를 지정하고 테스트용 게임 창에서 합성 터치 2개, 왼쪽 클릭 1개, 직접 좌표 1개의 재생과 종료를 확인했습니다. [실행 화면](https://choyoungjun.github.io/skotos-lab/touch-niagara.webp) · 모바일 실기기와 패키지 빌드는 미검증입니다.
 
 에디터 콘솔에서 `Automation RunTests TouchBurst`를 실행하면 입력 변환과 수명 테스트를 다시 실행할 수 있습니다.
 

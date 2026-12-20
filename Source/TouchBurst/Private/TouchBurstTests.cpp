@@ -24,6 +24,9 @@ bool FTouchBurstPointerTest::RunTest(const FString&)
     State.bMouse=false;
     TestFalse(TEXT("Mouse off"),Click(EKeys::LeftMouseButton));
     TestTrue(TEXT("Touch still works"),State.Press(G,Touch(3,{50,55})));
+    State.bMultiTouch=false;
+    TestFalse(TEXT("Secondary finger off"),State.Press(G,Touch(1,{50,55})));
+    TestTrue(TEXT("Primary finger on"),State.Press(G,Touch(0,{50,55})));
     State.bEnabled=false;
     TestFalse(TEXT("Disabled"),State.Press(G,Touch(0,{150,200})));
     return true;
